@@ -1,24 +1,24 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name" translatable="false">Jarvis</string>
-    <string name="skydive_access_title">Gemini connection unavailable</string>
-    <string name="skydive_access_detail">Connect a valid Gemini API key in Jarvis to start a live session. <a href="https://aistudio.google.com/apikey">Get an API key</a></string>
+    <string name="app_name" translatable="false">J.A.R.V.I.S.</string>
+    <string name="skydive_access_title">J.A.R.V.I.S. connection unavailable</string>
+    <string name="skydive_access_detail">Connect a valid Gemini API key in J.A.R.V.I.S. to start a live session. <a href="https://aistudio.google.com/apikey">Get an API key</a></string>
     <string name="switch_account">Change Gemini API key</string>
-    <string name="controls_name">Jarvis Controls</string>
-    <string name="controls_wait">Connecting to Jarvis Controls…</string>
-    <string name="controls_timeout">Jarvis Controls didn’t connect. Tap Start to try again.</string>
+    <string name="controls_name">J.A.R.V.I.S. Controls</string>
+    <string name="controls_wait">Connecting to J.A.R.V.I.S. Controls…</string>
+    <string name="controls_timeout">J.A.R.V.I.S. Controls didn’t connect. Tap Start to try again.</string>
     <string name="controls_hint">Tap %1$s.\nBlocked? Return to Jarvis.</string>
-    <string name="home_credit">Jarvis Android assistant</string>
+    <string name="home_credit">Developed by Ruhullah Hussain</string>
     <string name="more_options">More options</string>
     <string name="replay_setup">Replay setup</string>
     <string name="sign_out">Remove Gemini API key</string>
-    <string name="widget_name">Start Jarvis</string>
+    <string name="widget_name">Start J.A.R.V.I.S.</string>
     <string name="widget_description">Start a voice session with Jarvis.</string>
     <string name="add_widget">Add Widget to Home</string>
     <string name="add_tile">Add to Quick Settings</string>
     <string name="tile_active">Active</string>
     <string name="tile_inactive">Inactive</string>
-    <string name="tile_already_added">Jarvis is already in Quick Settings.</string>
-    <string name="manual_tile">Open Quick Settings, tap Edit, and add Jarvis.</string>
+    <string name="tile_already_added">J.A.R.V.I.S. is already in Quick Settings.</string>
+    <string name="manual_tile">Open Quick Settings, tap Edit, and add J.A.R.V.I.S.</string>
     <string name="manual_widget">Touch and hold an empty spot on your Home screen, then choose Widgets → Jarvis → Start Jarvis.</string>
     <!-- The animation paints each dot independently. -->
     <string name="connecting" tools:ignore="TypographyEllipsis">Connecting...</string>
@@ -26,19 +26,19 @@
     <string name="voice_greeting">"Yes, sir."</string>
     <string name="working">Working</string>
     <string name="access">During a session, Jarvis can view your screen and use accessibility controls to tap, swipe and edit text when you ask. Screen sharing starts separately. Return to Jarvis and tap Stop to end control.</string>
-    <string name="meet_joy">Open the foil pouch to meet Jarvis</string>
-    <string name="greeting">"Hi, I'm Jarvis."</string>
-    <string name="sharing_notice">While in use, Jarvis shares microphone and screen input with Gemini.</string>
-    <string name="enable_controls">Turn on %1$s to let Jarvis use any apps you have installed.</string>
-    <string name="access_help_title">Did Android block Jarvis?</string>
+    <string name="meet_joy">Open the foil pouch to meet J.A.R.V.I.S.</string>
+    <string name="greeting">"Hi, I'm J.A.R.V.I.S."</string>
+    <string name="sharing_notice">While in use, J.A.R.V.I.S. shares microphone and screen input with Gemini.</string>
+    <string name="enable_controls">Turn on %1$s to let J.A.R.V.I.S. use any apps you have installed.</string>
+    <string name="access_help_title">Did Android block J.A.R.V.I.S.?</string>
     <string name="access_help">In App info, tap ⋮ and choose\n<b>Allow restricted settings</b>.</string>
     <string name="open_app_info">Open App info</string>
     <string name="retry_title">Back to Accessibility</string>
-    <string name="retry_help">Tap <b>Jarvis Controls</b>, then turn on\n<b>Use Jarvis Controls</b>.</string>
+    <string name="retry_help">Tap <b>J.A.R.V.I.S. Controls</b>, then turn on\n<b>Use J.A.R.V.I.S. Controls</b>.</string>
     <string name="still_blocked">Still blocked?</string>
     <string name="open_accessibility">Open Accessibility</string>
-    <string name="start_voice">Start Jarvis with voice</string>
-    <string name="stop_session">Stop Jarvis</string>
-    <string name="session_active">Jarvis is active</string>
+    <string name="start_voice">Start J.A.R.V.I.S. with voice</string>
+    <string name="stop_session">Stop J.A.R.V.I.S.</string>
+    <string name="session_active">J.A.R.V.I.S. is active</string>
     <string name="pill_timeout">Max session length hit</string>
 </resources>

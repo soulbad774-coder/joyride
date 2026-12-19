@@ -37,7 +37,7 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. GitHub Action
 
 ## Privacy and safety
 
-- The Gemini API key is encrypted with Android Keystore and can be cleared from Jarvis using **Sign out**.
+- The Gemini API key is encrypted with Android Keystore and can be cleared from Jarvis using **Remove Gemini API key**.
 - Gemini Live sessions are created with storage disabled.
 - Screen sharing and microphone access are started only after Android permissions are granted.
 - Jarvis asks for confirmation before purchases, payments, sending messages, deleting data, or other consequential actions.

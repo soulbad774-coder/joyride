@@ -22,6 +22,7 @@ import java.util.concurrent.Executors
 internal open class PeerEvents : Observer {
     val gathered = CompletableDeferred<Unit>()
     override fun onIceGatheringChange(state: IceGatheringState) {
+        Log.i("Jarvis", "ICE gathering state=$state")
         if (state == IceGatheringState.COMPLETE) gathered.complete(Unit)
     }
     override fun onIceConnectionChange(state: IceConnectionState) {}
@@ -316,6 +317,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 Description().also { peer.setLocalDescription(it, offer) }.await()
                 withTimeout(12_000) { events.gathered.await() }
                 val sdp = peer.localDescription.description
+                val candidateCount = Regex("a=candidate:").findAll(sdp).count()
+                Log.i("Jarvis", "Local offer SDP bytes=${sdp.toByteArray().size} ICE candidates=$candidateCount")
                 check(sdp.contains("H264/"))
                 if (closed) return@launch
                 stage = "Sign-in or signaling"

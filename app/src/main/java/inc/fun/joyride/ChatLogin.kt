@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.Base64
-import org.json.JSONObject
 import java.security.Key
 import java.security.KeyGenerator
 import java.security.KeyStore
@@ -16,7 +15,6 @@ import javax.crypto.spec.GCMParameterSpec
  * The long-lived key is never compiled into the APK or written to source files.
  */
 class ChatLogin(context: Context) {
-    companion object { const val RETURN_SCHEME = "inc.fun.joyride.signin" }
     private val store = context.getSharedPreferences("account", Context.MODE_PRIVATE)
     private val alias = "jarvis.gemini.api"
 

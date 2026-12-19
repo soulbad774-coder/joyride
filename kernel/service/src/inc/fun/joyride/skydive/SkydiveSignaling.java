@@ -82,7 +82,7 @@ final class SkydiveSignaling implements AutoCloseable {
             .put("generation_config", new JSONObject()
                 .put("thinking_level", "low")
                 .put("speech_config", new JSONArray().put(
-                    new JSONObject().put("voice", "Charon").put("language", "en-US"))));
+                    new JSONObject().put("voice", "Charon"))));
 
         JSONObject created = post(API + "/interactions", interaction, apiKey, null, deadline);
         String id = created.optString("id", "");

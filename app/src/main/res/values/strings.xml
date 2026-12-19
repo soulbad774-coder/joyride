@@ -6,7 +6,7 @@
     <string name="controls_name">J.A.R.V.I.S. Controls</string>
     <string name="controls_wait">Connecting to J.A.R.V.I.S. Controls…</string>
     <string name="controls_timeout">J.A.R.V.I.S. Controls didn’t connect. Tap Start to try again.</string>
-    <string name="controls_hint">Tap %1$s.\nBlocked? Return to Jarvis.</string>
+    <string name="controls_hint">Tap %1$s.\nBlocked? Return to J.A.R.V.I.S.</string>
     <string name="home_credit">Developed by Ruhullah Hussain</string>
     <string name="more_options">More options</string>
     <string name="replay_setup">Replay setup</string>
@@ -19,13 +19,13 @@
     <string name="tile_inactive">Inactive</string>
     <string name="tile_already_added">J.A.R.V.I.S. is already in Quick Settings.</string>
     <string name="manual_tile">Open Quick Settings, tap Edit, and add J.A.R.V.I.S.</string>
-    <string name="manual_widget">Touch and hold an empty spot on your Home screen, then choose Widgets → Jarvis → Start Jarvis.</string>
+    <string name="manual_widget">Touch and hold an empty spot on your Home screen, then choose Widgets → J.A.R.V.I.S. → Start J.A.R.V.I.S..</string>
     <!-- The animation paints each dot independently. -->
     <string name="connecting" tools:ignore="TypographyEllipsis">Connecting...</string>
     <string name="listening">Listening</string>
     <string name="voice_greeting">"Yes, sir."</string>
     <string name="working">Working</string>
-    <string name="access">During a session, Jarvis can view your screen and use accessibility controls to tap, swipe and edit text when you ask. Screen sharing starts separately. Return to Jarvis and tap Stop to end control.</string>
+    <string name="access">During a session, J.A.R.V.I.S. can view your screen and use accessibility controls to tap, swipe and edit text when you ask. Screen sharing starts separately. Return to J.A.R.V.I.S. and tap Stop to end control.</string>
     <string name="meet_joy">Open the foil pouch to meet J.A.R.V.I.S.</string>
     <string name="greeting">"Hi, I'm J.A.R.V.I.S."</string>
     <string name="sharing_notice">While in use, J.A.R.V.I.S. shares microphone and screen input with Gemini.</string>

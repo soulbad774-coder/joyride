@@ -1,9 +1,7 @@
-name: Android debug APK
+name: J.A.R.V.I.S. Android release
 
 on:
   push:
-    branches: [jarvis-conversion]
-  pull_request:
     branches: [jarvis-conversion]
   workflow_dispatch:
 
@@ -11,11 +9,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: jarvis-android-${{ github.ref }}
+  group: jarvis-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -32,16 +30,37 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
+      - name: Verify release signing secrets
+        env:
+          JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          test -n "$JARVIS_KEYSTORE_BASE64" || (echo "::error::Missing JARVIS_KEYSTORE_BASE64 repository secret" && exit 1)
+          test -n "$JARVIS_KEYSTORE_PASSWORD" || (echo "::error::Missing JARVIS_KEYSTORE_PASSWORD repository secret" && exit 1)
+          test -n "$JARVIS_KEY_ALIAS" || (echo "::error::Missing JARVIS_KEY_ALIAS repository secret" && exit 1)
+          test -n "$JARVIS_KEY_PASSWORD" || (echo "::error::Missing JARVIS_KEY_PASSWORD repository secret" && exit 1)
+          echo "$JARVIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/jarvis-release.jks"
+          echo "JARVIS_KEYSTORE_PATH=$RUNNER_TEMP/jarvis-release.jks" >> "$GITHUB_ENV"
+          echo "JARVIS_KEYSTORE_PASSWORD=$JARVIS_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "JARVIS_KEY_ALIAS=$JARVIS_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "JARVIS_KEY_PASSWORD=$JARVIS_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK and run unit tests
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+      - name: Run unit tests and build signed release APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
 
-      - name: Upload debug APK
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: jarvis-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: JARVIS-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

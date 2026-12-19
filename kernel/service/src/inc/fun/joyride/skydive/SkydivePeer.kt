@@ -2,9 +2,11 @@ package inc.`fun`.joyride.skydive
 
 import android.content.*
 import android.media.projection.MediaProjection
+import android.media.AudioManager
 import android.os.*
 import android.util.Log
 import inc.`fun`.joyride.ChatLogin
+import inc.`fun`.joyride.MainActivity
 import kotlinx.coroutines.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import org.json.JSONObject
@@ -35,8 +37,8 @@ internal class Description : SdpObserver {
     private val result = CompletableDeferred<SessionDescription?>()
     override fun onCreateSuccess(value: SessionDescription) { result.complete(value) }
     override fun onSetSuccess() { result.complete(null) }
-    override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException()) }
-    override fun onSetFailure(message: String) = onCreateFailure(message)
+    override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException(message)) }
+    override fun onSetFailure(message: String) { result.completeExceptionally(IllegalStateException(message)) }
     suspend fun await() = withTimeout(10_000) { result.await() }
 }
 
@@ -54,7 +56,11 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var video: VideoSource? = null
     private var track: VideoTrack? = null
     private var audio: AudioSource? = null
+    private var audioDevice: JavaAudioDeviceModule? = null
     private var mic: AudioTrack? = null
+    private val channelOpened = CompletableDeferred<Unit>()
+    private val interactionConnected = CompletableDeferred<Unit>()
+    private val disconnectedTimeout = Runnable { if (!closed) finish("WebRTC peer remained disconnected") }
     private var texture: SurfaceTextureHelper? = null
     private var capture: ScreenCapturerAndroid? = null
     @Volatile private var channel: DataChannel? = null
@@ -71,6 +77,9 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
     }, owner::dispatch)
     private fun finish(reason: String?, denied: Boolean = false) {
+        val failure = IllegalStateException(reason ?: "Session ended")
+        if (!channelOpened.isCompleted) channelOpened.completeExceptionally(failure)
+        if (!interactionConnected.isCompleted) interactionConnected.completeExceptionally(failure)
         main.post { if (!closed) owner.end(reason, accessDenied = denied) }
     }
     private fun send(text: String) {
@@ -119,9 +128,13 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun onGeminiMessage(data: String) {
         val event = JSONObject(data)
         when (event.optString("event_type")) {
-            "interaction.connected" -> calls.post("event", JSONObject()
-                .put("type", "session.created")
-                .put("session", JSONObject().put("id", geminiSessionId)).toString())
+            "interaction.connected" -> {
+                Log.i("Jarvis", "Gemini interaction.connected received")
+                interactionConnected.complete(Unit)
+                calls.post("event", JSONObject()
+                    .put("type", "session.created")
+                    .put("session", JSONObject().put("id", geminiSessionId)).toString())
+            }
             "function_call" -> {
                 if (event.optString("name") != "computer_action") {
                     finish("Gemini requested an unsupported tool")
@@ -162,8 +175,9 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             "interaction.requires_reconnection" -> finish("Gemini needs to reconnect. Tap Start again.")
             "error" -> {
                 val detail = event.optJSONObject("error")?.optString("message").orEmpty()
-                Log.w("Jarvis", "Gemini API error")
-                finish(if (detail.contains("quota", true)) "Gemini quota reached" else "Gemini session error")
+                Log.e("Jarvis", "Gemini DataChannel error: " + detail.take(400))
+                finish(if (detail.contains("quota", true)) "Gemini quota reached: " + detail.take(180)
+                    else "Gemini session error: " + detail.take(180))
             }
             else -> Unit
         }
@@ -203,14 +217,39 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     private val events = object : PeerEvents() {
         override fun onConnectionChange(state: PeerConnectionState) {
-            if (state == PeerConnectionState.FAILED || state == PeerConnectionState.DISCONNECTED ||
-                state == PeerConnectionState.CLOSED) finish("Connection lost")
+            Log.i("Jarvis", "PeerConnection state=$state")
+            when (state) {
+                PeerConnectionState.CONNECTED -> main.removeCallbacks(disconnectedTimeout)
+                PeerConnectionState.DISCONNECTED -> main.post {
+                    if (!closed) {
+                        MainActivity.update("Connection interrupted. Reconnecting…")
+                        main.removeCallbacks(disconnectedTimeout)
+                        main.postDelayed(disconnectedTimeout, 8_000)
+                    }
+                }
+                PeerConnectionState.FAILED -> finish("WebRTC peer connection FAILED")
+                PeerConnectionState.CLOSED -> if (!closed) finish("WebRTC peer connection CLOSED")
+                else -> Unit
+            }
+        }
+        override fun onIceConnectionChange(state: IceConnectionState) {
+            Log.i("Jarvis", "ICE state=$state")
+            if (state == IceConnectionState.FAILED) finish("WebRTC ICE connection FAILED")
         }
     }
     private val listener = object : DataChannel.Observer {
         override fun onBufferedAmountChange(previous: Long) {}
         override fun onStateChange() {
-            scope.launch { if (!closed && channel?.state() == DataChannel.State.CLOSED) finish("Channel closed") }
+            val state = channel?.state() ?: return
+            Log.i("Jarvis", "DataChannel(events) state=$state")
+            when (state) {
+                DataChannel.State.OPEN -> channelOpened.complete(Unit)
+                DataChannel.State.CLOSED -> if (!closed) finish("WebRTC events DataChannel CLOSED")
+                DataChannel.State.CLOSING -> if (!closed) main.post {
+                    MainActivity.update("Closing Gemini data channel…")
+                }
+                else -> Unit
+            }
         }
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.binary || buffer.data.remaining() > 65536) return finish("Invalid message")
@@ -239,13 +278,12 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 check(encoder.supportedCodecs.isNotEmpty())
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
-                val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule() else null
-                val f = try {
-                    if (device != null) builder.setAudioDeviceModule(device)
-                    builder.createPeerConnectionFactory()
-                } finally {
-                    device?.release()
-                }
+                val device = if (voice)
+                    JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule()
+                else null
+                audioDevice = device
+                if (device != null) builder.setAudioDeviceModule(device)
+                val f = builder.createPeerConnectionFactory()
                 factory = f
                 val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())).apply {
                     sdpSemantics = SdpSemantics.UNIFIED_PLAN
@@ -288,11 +326,21 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 calls.post("start", JSONObject().put("id", answer.id()).put("task", task).put("ink", ink))
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
+                stage = "events DataChannel open"
+                withTimeout(20_000) { channelOpened.await() }
+                stage = "Gemini interaction.connected"
+                withTimeout(20_000) { interactionConnected.await() }
+                Log.i("Jarvis", "Gemini Live transport handshake complete")
             } catch (e: SkydiveSignaling.Status) {
-                finish("Gemini HTTP ${e.code} ${e.category}", e.accessDenied())
+                Log.e("Jarvis", e.message ?: "Gemini HTTP error")
+                finish(e.message ?: "Gemini HTTP ${e.code} ${e.category}", e.accessDenied())
+            } catch (e: SkydiveSignaling.Cancelled) {
+                Log.i("Jarvis", "Gemini signaling cancelled")
             } catch (e: Exception) {
-                Log.w("Jarvis", "$stage failed: " + e.javaClass.simpleName)
-                finish("$stage failed")
+                if (!closed) {
+                    Log.e("Jarvis", "$stage failed: ${e.message ?: e.javaClass.simpleName}", e)
+                    finish("$stage failed: ${e.message ?: e.javaClass.simpleName}")
+                }
             }
         }
     }
@@ -351,6 +399,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
         closed = true
         live = false
+        main.removeCallbacks(disconnectedTimeout)
         exchange?.close()
         calls.close()
         scope.launch {
@@ -368,6 +417,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             video?.dispose()
             texture?.dispose()
             factory?.dispose()
+            audioDevice?.release()
+            audioDevice = null
             egl?.release()
             worker.close()
         }

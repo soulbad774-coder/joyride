@@ -133,8 +133,9 @@ final class SkydiveSignaling implements AutoCloseable {
 
     private JSONObject post(String address, JSONObject body, String apiKey, String token, long deadline)
             throws Exception {
-        HttpsURLConnection request = (HttpsURLConnection) new URL(address +
-            (token == null ? "" : "?auth_token=" + URLEncoder.encode(token, StandardCharsets.UTF_8))).openConnection();
+        // Live Interactions ephemeral tokens are API-key credentials. The
+        // official SDK sends them in x-goog-api-key, never in the URL query.
+        HttpsURLConnection request = (HttpsURLConnection) new URL(address).openConnection();
         pending = request;
         try {
             request.setInstanceFollowRedirects(false);
@@ -145,7 +146,8 @@ final class SkydiveSignaling implements AutoCloseable {
             request.setDoOutput(true);
             request.setRequestProperty("User-Agent", "Jarvis-Android/1");
             request.setRequestProperty("Content-Type", "application/json");
-            if (apiKey != null) request.setRequestProperty("x-goog-api-key", apiKey);
+            if (token != null) request.setRequestProperty("x-goog-api-key", token);
+            else if (apiKey != null) request.setRequestProperty("x-goog-api-key", apiKey);
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             request.setFixedLengthStreamingMode(bytes.length);
             try (var out = request.getOutputStream()) {

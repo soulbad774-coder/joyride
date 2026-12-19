@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Jarvis</string>
-    <string name="skydive_access_title">Skydive isn\'t available on your account</string>
+    <string name="skydive_access_title">Gemini connection unavailable</string>
     <string name="skydive_access_detail">Connect a valid Gemini API key in Jarvis to start a live session. <a href="https://openai.com/index/meet-skydive/">Learn&#160;more</a></string>
     <string name="switch_account">Use another account</string>
     <string name="controls_name">Jarvis Controls</string>
@@ -43,6 +43,6 @@
     <string name="sign_in_channel">Gemini setup</string>
     <string name="signing_in">Connecting to Gemini…</string>
     <string name="return_to_finish">Return to Jarvis to finish setup.</string>
-    <string name="login_cancelled">Gemini setup didn’t complete. Return to Joyride to try again.</string>
+    <string name="login_cancelled">Gemini setup didn’t complete. Return to Jarvis to try again.</string>
     <string name="pill_timeout">Max session length hit</string>
 </resources>

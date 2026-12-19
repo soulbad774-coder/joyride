@@ -54,7 +54,7 @@ final class SkydiveSignaling implements AutoCloseable {
             if (detail == null) return new ErrorBody("", "No error body returned");
             try (detail) {
                 String raw = new String(detail.readNBytes(8192), StandardCharsets.UTF_8);
-                String safe = raw.replaceAll("(?i)(x-goog-api-key|authorization|auth_token|api[_ -]?key)(\\s*[=:]\\s*)[^\\s,}]+", "$1$2[REDACTED]")
+                String safe = raw.replaceAll("(?i)([\\\"']?(?:x-goog-api-key|authorization|auth_token|api[_ -]?key)[\\\"']?\\s*[:=]\\s*[\\\"']?)[^\\\"'\\s,}]+", "$1[REDACTED]")
                     .replaceAll("(?i)auth_tokens/[^\\s\\\"']+", "auth_tokens/[REDACTED]")
                     .replaceAll("(?i)(AIza[0-9A-Za-z_-]{20,}|AQ\\.[0-9A-Za-z._-]{16,})", "[REDACTED_KEY]")
                     .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")

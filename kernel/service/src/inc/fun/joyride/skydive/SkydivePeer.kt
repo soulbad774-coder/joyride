@@ -8,6 +8,7 @@ import inc.`fun`.joyride.ChatLogin
 import kotlinx.coroutines.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import org.json.JSONObject
+import org.json.JSONArray
 import org.webrtc.*
 import org.webrtc.PeerConnection.*
 import org.webrtc.RtpTransceiver.RtpTransceiverDirection.*
@@ -42,7 +43,7 @@ internal class Description : SdpObserver {
 internal class SkydivePeer(private val owner: SkydiveForeground, private val task: String,
     private val permission: Intent, private var size: Pair<Int, Int>) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-WebRTC") }.asCoroutineDispatcher()
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Jarvis-WebRTC") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(worker + SupervisorJob())
     private val login = ChatLogin(owner)
     private val voice = task.isEmpty()
@@ -60,6 +61,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     @Volatile private var exchange: SkydiveSignaling? = null
     @Volatile private var closed = false
     @Volatile private var live = false
+    @Volatile private var geminiSessionId = ""
+    @Volatile private var commandBatch = 0
     private val calls = SkydiveCalls(owner, ::send, ::activate, { outcome ->
         when (outcome) {
             SkydiveCalls.Outcome.FINISHED -> finish(null)
@@ -73,8 +76,122 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun send(text: String) {
         if (closed) return
         scope.launch {
-            if (!closed && channel?.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false)) != true)
-                finish("Connection lost")
+            if (closed) return@launch
+            try {
+                val message = JSONObject(text)
+                when (message.optString("type")) {
+                    "computer.command.results" -> {
+                        val results = message.optJSONArray("results") ?: JSONArray()
+                        for (i in 0 until results.length()) {
+                            val result = results.getJSONObject(i)
+                            val response = JSONObject()
+                                .put("event_type", "function_result")
+                                .put("call_id", result.getString("command_id"))
+                                .put("name", "computer_action")
+                                .put("is_error", result.optString("status") != "succeeded")
+                                .put("result", JSONObject()
+                                    .put("status", result.optString("status"))
+                                    .put("message", if (result.optString("status") == "succeeded") "Action completed" else "Action was not completed"))
+                            sendGemini(response)
+                        }
+                    }
+                    "session.close" -> sendGemini(JSONObject().put("event_type", "interaction.complete"))
+                    "tool.result.submit" -> sendGemini(JSONObject()
+                        .put("event_type", "function_result")
+                        .put("call_id", message.optString("call_id"))
+                        .put("name", "computer_action").put("is_error", true)
+                        .put("result", JSONObject().put("error", "Unsupported tool")))
+                    else -> sendGemini(message)
+                }
+            } catch (e: Exception) {
+                Log.w("Jarvis", "Could not send Gemini event: " + e.javaClass.simpleName)
+                finish("Gemini connection lost")
+            }
+        }
+    }
+
+    private fun sendGemini(message: JSONObject) {
+        val bytes = message.toString().toByteArray(Charsets.UTF_8)
+        if (bytes.size > 65536 || channel?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), false)) != true)
+            finish("Gemini connection lost")
+    }
+
+    private fun onGeminiMessage(data: String) {
+        val event = JSONObject(data)
+        when (event.optString("event_type")) {
+            "interaction.connected" -> calls.post("event", JSONObject()
+                .put("type", "session.created")
+                .put("session", JSONObject().put("id", geminiSessionId)).toString())
+            "function_call" -> {
+                val callId = event.optString("call_id")
+                val args = event.optJSONObject("arguments") ?: JSONObject()
+                val stamp = owner.latestFrameStamp
+                if (callId.isBlank() || stamp <= 0L) {
+                    sendGemini(JSONObject().put("event_type", "function_result")
+                        .put("call_id", callId).put("name", "computer_action").put("is_error", true)
+                        .put("result", JSONObject().put("error", "No current screen frame is available")))
+                    return
+                }
+                val command = geminiCommand(args)
+                if (command == null) {
+                    sendGemini(JSONObject().put("event_type", "function_result")
+                        .put("call_id", callId).put("name", "computer_action").put("is_error", true)
+                        .put("result", JSONObject().put("error", "Unsupported or invalid action")))
+                    return
+                }
+                val update = JSONObject().put("op", "ready").put("command_id", callId)
+                    .put("command", command).put("input_video_capture_ntp_ms", stamp)
+                val batch = JSONObject().put("type", "computer.commands")
+                    .put("batch_seq", commandBatch++).put("updates", JSONArray().put(update))
+                calls.post("event", batch.toString())
+            }
+            "output.interrupted" -> calls.post("interrupt")
+            "interaction.status_update" -> {
+                when (event.optString("status")) {
+                    "failed", "cancelled" -> finish("Gemini session ended")
+                    "completed" -> calls.post("event", JSONObject()
+                        .put("type", "closed").put("reason", "server_closed").toString())
+                }
+            }
+            "interaction.completed", "interaction.cancelled" -> calls.post("event", JSONObject()
+                .put("type", "closed").put("reason", "server_closed").toString())
+            "interaction.requires_reconnection" -> finish("Gemini needs to reconnect. Tap Start again.")
+            "error" -> {
+                val detail = event.optJSONObject("error")?.optString("message").orEmpty()
+                Log.w("Jarvis", "Gemini API error")
+                finish(if (detail.contains("quota", true)) "Gemini quota reached" else "Gemini session error")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun geminiCommand(args: JSONObject): JSONObject? {
+        val action = args.optString("action")
+        return when (action) {
+            "move", "drag_move" -> {
+                if (!args.has("x") || !args.has("y")) return null
+                JSONObject().put("type", "computer.move")
+                    .put("x", JSONObject().put("absolute", args.getInt("x")))
+                    .put("y", JSONObject().put("absolute", args.getInt("y")))
+            }
+            "click", "right_click" -> JSONObject().put("type", "computer.click")
+                .put("button", if (action == "right_click") "right" else args.optString("button", "left"))
+            "drag_start" -> JSONObject().put("type", "computer.drag").put("button", "left")
+            "drag_end" -> JSONObject().put("type", "computer.release")
+            "scroll" -> JSONObject().put("type", "computer.scroll")
+                .put("dx", args.optInt("dx")).put("dy", args.optInt("dy"))
+            "type_text" -> JSONObject().put("type", "computer.text").put("text", args.optString("text"))
+            "press_key" -> JSONObject().put("type", "computer.press").put("key", args.optString("key"))
+            "wait" -> JSONObject().put("type", "computer.sleep").put("ms", args.optInt("ms"))
+            "label" -> JSONObject().put("type", "computer.label").put("text", args.optString("text"))
+            "stop" -> JSONObject().put("type", "computer.stop")
+            "draw" -> JSONObject().put("type", "computer.ink")
+                .put("tool", args.optString("tool", "pen2"))
+                .put("points", args.optJSONArray("points") ?: JSONArray())
+                .put("color", args.optString("color", "blue"))
+                .put("size", args.optDouble("size", 4.0))
+            "clear_annotations" -> JSONObject().put("type", "computer.annotations.clear")
+            else -> null
         }
     }
 
@@ -94,7 +211,10 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.binary || buffer.data.remaining() > 65536) return finish("Invalid message")
             val data = Charsets.UTF_8.decode(buffer.data).toString()
-            calls.post("event", data)
+            try { onGeminiMessage(data) } catch (e: Exception) {
+                Log.w("Jarvis", "Invalid Gemini event: " + e.javaClass.simpleName)
+                finish("Invalid Gemini event")
+            }
         }
     }
 
@@ -129,7 +249,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     tcpCandidatePolicy = TcpCandidatePolicy.DISABLED
                 }, events))
                 pc = peer
-                peer.setAudioPlayout(false)
+                peer.setAudioPlayout(true)
                 peer.setAudioRecording(false)
                 if (voice) {
                     val source = f.createAudioSource(MediaConstraints()).also { audio = it }
@@ -142,7 +262,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 track = f.createVideoTrack("screen", source)
                 val sender = peer.addTransceiver(track, RtpTransceiver.RtpTransceiverInit(SEND_ONLY)).sender
                 SkydiveVideo.configure(sender)
-                channel = peer.createDataChannel("", DataChannel.Init().apply { negotiated = true; id = 0 })
+                channel = peer.createDataChannel("events", DataChannel.Init())
                 channel!!.registerObserver(listener)
                 stage = "Offer"
                 val offer = Description().also { peer.createOffer(it, MediaConstraints()) }.await()!!
@@ -166,13 +286,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 }
                 if (closed) return@launch
                 stage = "Answer"
+                geminiSessionId = answer.id()
                 calls.post("start", JSONObject().put("id", answer.id()).put("task", task).put("ink", ink))
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
             } catch (e: SkydiveSignaling.Status) {
                 finish("Skydive HTTP ${e.code} ${e.category}", e.accessDenied())
             } catch (e: Exception) {
-                Log.w("Joyride", "$stage failed: " + e.javaClass.simpleName)
+                Log.w("Jarvis", "$stage failed: " + e.javaClass.simpleName)
                 finish("$stage failed")
             }
         }

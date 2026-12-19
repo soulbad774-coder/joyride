@@ -21,7 +21,7 @@ class ProtocolTest {
         assertFalse(status(429, "quota exceeded").accessDenied())
         assertFalse(status(403, "resource_exhausted: quota exceeded").accessDenied())
         assertFalse(status(400, "unsupported request field").accessDenied())
-        assertTrue(status(400, """{"error":{"message":"invalid request"}}""").message.contains("HTTP 400"))
+        assertTrue(status(400, """{"error":{"message":"invalid request"}}""").message.orEmpty().contains("HTTP 400"))
     }
 
     @Test fun timing() {

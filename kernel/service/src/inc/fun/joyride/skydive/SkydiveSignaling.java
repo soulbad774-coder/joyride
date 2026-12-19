@@ -32,6 +32,7 @@ final class SkydiveSignaling implements AutoCloseable {
         final int code;
         final String category;
         final String snippet;
+        final String responseKeys;
 
         Status(String stage, int code, InputStream detail) {
             this(stage, code, readErrorBody(detail));
@@ -44,6 +45,7 @@ final class SkydiveSignaling implements AutoCloseable {
             this.code = code;
             this.category = category(code, body.raw());
             this.snippet = body.safe();
+            this.responseKeys = safeKeys(body.raw());
         }
 
         boolean accessDenied() { return "api_key".equals(category); }
@@ -186,6 +188,7 @@ final class SkydiveSignaling implements AutoCloseable {
             request.setRequestProperty("Content-Type", "application/json");
             if (token != null) request.setRequestProperty("x-goog-api-key", token);
             else if (apiKey != null) request.setRequestProperty("x-goog-api-key", apiKey);
+            Log.i("Jarvis", "Gemini " + stage + " requestKeys=" + keys(body));
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             request.setFixedLengthStreamingMode(bytes.length);
             try (var out = request.getOutputStream()) {
@@ -198,7 +201,8 @@ final class SkydiveSignaling implements AutoCloseable {
             int status = request.getResponseCode();
             if (status / 100 != 2) {
                 Status error = new Status(stage, status, request.getErrorStream());
-                Log.w("Jarvis", error.getMessage());
+                Log.e("Jarvis", "Gemini " + stage + " HTTP " + status +
+                    " errorResponseKeys=" + error.responseKeys + " " + error.getMessage());
                 throw error;
             }
             try (InputStream in = request.getInputStream()) {
@@ -229,6 +233,11 @@ final class SkydiveSignaling implements AutoCloseable {
             activeRequests.remove(request);
             request.disconnect();
         }
+    }
+
+    private static String safeKeys(String raw) {
+        try { return keys(new JSONObject(raw)); }
+        catch (Exception ignored) { return "unparsed"; }
     }
 
     private static String keys(JSONObject object) {

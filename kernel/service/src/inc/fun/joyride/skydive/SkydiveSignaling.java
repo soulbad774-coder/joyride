@@ -137,6 +137,7 @@ final class SkydiveSignaling implements AutoCloseable {
         String answerSdp = answer.optString("answer_sdp", "");
         if (answerSdp.isBlank() || answerSdp.length() > 131072)
             throw new IOException("Gemini returned a missing or oversized WebRTC answer");
+        Log.i("Jarvis", "Gemini WebRTC answer SDP bytes=" + answerSdp.getBytes(StandardCharsets.UTF_8).length);
         return new Answer(id, answerSdp, "gemini-live-1");
     }
 

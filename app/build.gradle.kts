@@ -2,7 +2,7 @@ plugins { id("com.android.application") }
 
 android {
     namespace = "inc.fun.joyride"
-    compileSdk = 37
+    compileSdk = 36
     // F-Droid requires the APK signature block to omit Play dependency metadata.
     dependenciesInfo { includeInApk = false }
     // Package native libraries unchanged so builds match with or without the NDK.
@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "inc.fun.joyride"
         minSdk = 33
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 25
         versionName = "0.1.24"
         ndk { abiFilters += "arm64-v8a" }

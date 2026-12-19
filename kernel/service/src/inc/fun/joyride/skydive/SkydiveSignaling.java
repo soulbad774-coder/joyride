@@ -48,7 +48,7 @@ final class SkydiveSignaling implements AutoCloseable {
             this.responseKeys = safeKeys(body.raw());
         }
 
-        boolean accessDenied() { return "api_key".equals(category); }
+        public boolean accessDenied() { return "api_key".equals(category); }
 
         private static ErrorBody readErrorBody(InputStream detail) {
             if (detail == null) return new ErrorBody("", "No error body returned");

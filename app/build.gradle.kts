@@ -25,13 +25,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    val releaseStore = providers.environmentVariable("SKYDROID_STORE").orNull
+    val releaseStore = providers.environmentVariable("JARVIS_KEYSTORE_PATH").orNull
     if (releaseStore != null) {
-        signingConfigs.create("prototype") {
+        signingConfigs.create("jarvisRelease") {
             storeFile = file(releaseStore)
-            storePassword = providers.environmentVariable("SKYDROID_PASSWORD").get()
-            keyAlias = "skydroid"
-            keyPassword = storePassword
+            storePassword = providers.environmentVariable("JARVIS_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("JARVIS_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("JARVIS_KEY_PASSWORD").get()
         }
     }
     buildTypes {
@@ -39,7 +39,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (releaseStore != null) signingConfig = signingConfigs.getByName("prototype")
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("jarvisRelease")
         }
         debug { applicationIdSuffix = ".debug" }
     }

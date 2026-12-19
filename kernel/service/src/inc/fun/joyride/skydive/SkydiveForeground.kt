@@ -46,6 +46,8 @@ class SkydiveForeground : android.app.Service() {
     private var peak = 0
     @Volatile var generation = -1L
         private set
+    @Volatile var latestFrameStamp = 0L
+        private set
     private val locked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
     }
@@ -135,6 +137,7 @@ class SkydiveForeground : android.app.Service() {
         }
         w = width
         h = height
+        latestFrameStamp = stamp
         if (stamp - secondStart >= 1000) {
             secondStart = stamp
             inSecond = 0
@@ -181,6 +184,7 @@ class SkydiveForeground : android.app.Service() {
         current.value = null
         ax.clearBinding()
         generation = -1
+        latestFrameStamp = 0L
         main.removeCallbacksAndMessages(null)
         gesture?.cancel()
         unregisterReceiver(locked)

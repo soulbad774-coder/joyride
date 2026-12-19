@@ -1,50 +1,49 @@
-# <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Jarvis
+# Jarvis
 
-An experimental port of OpenAI's Skydive to Android. **[Install Here](https://github.com/fundotinc/joyride/releases/latest)**
+An Android voice-first computer assistant powered by **Google Gemini Live 1**. Jarvis keeps the original Android interface, orb artwork, animations, Accessibility controls, screen capture, gestures, Quick Settings tile, and home-screen widget while using Gemini for live voice and computer-use reasoning.
 
-Jarvis requires access to OpenAI’s Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
+## Requirements
 
-You’ll also need an ARM64 phone running **Android 13 or later**.
+- ARM64 Android phone running Android 13 or later.
+- A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
+- Microphone, screen-capture, and Jarvis Controls (Accessibility) permissions.
 
-[![Discord](https://img.shields.io/discord/1544483755685585028?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qYBbGmwBhr)
-
-https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
-
-[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest)
+During setup, paste your Gemini API key into Jarvis. It is encrypted at rest using Android Keystore and is not bundled into the APK. The app creates a short-lived Gemini Live session token for each connection. **Important:** a key stored on a client device is not as secure as keeping it on a trusted backend; use a private token-broker backend for a public production release. Never commit an API key to this repository.
 
 ## How to use
 
-1. Unpack the Jarvis package.
-2. Sign in with ChatGPT.
-3. Tap **Enable app access**, then turn on [**Jarvis Controls**](docs/controls.jpg) in Android’s Accessibility settings.
-4. Tap **Start**.
+1. Install Jarvis and open it.
+2. Choose **Connect Gemini**, create a key in Google AI Studio, and paste it into Jarvis.
+3. Tap **Enable app access**, then enable **Jarvis Controls** in Android Accessibility settings.
+4. Return to Jarvis and tap **Start**. Grant microphone and screen-sharing permissions when Android asks.
+5. Speak naturally. Jarvis can inspect the shared screen and use supported Android taps, swipes, typing, keyboard, scrolling, and drawing actions.
+6. Return to Jarvis and tap **Stop** to end the session.
 
-To launch from Quick Settings, open the **•••** menu, choose **Add to Quick Settings**, and confirm. Tap the Jarvis tile to start a session. When it shows **Active**, tap it again to stop sharing.
+To launch from Quick Settings, open the **•••** menu, choose **Add to Quick Settings**, and confirm. To add the home-screen widget, open the **•••** menu and choose **Add Widget to Home**.
 
-To add a home screen widget, open the **•••** menu and choose [**Add Widget to Home**](docs/widget.png). Tap Joy in the widget to start a session. The widget stays empty until the session ends and Joy returns.
+Screen and microphone input are sent to Google Gemini Live during an active session. Live Interactions are created with `store: false`. Screen sharing is limited to one frame per second for Gemini Live compatibility.
 
-During a session, Jarvis shares your screen and microphone audio with OpenAI. Return to Jarvis and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
+## Build
 
-## Develop
+Use JDK 21, Android SDK 36, Android Build Tools 36.0.0, and the Gradle wrapper included in this repository.
 
-Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
-
-For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
+For a debug APK:
 
 ```sh
-./gradlew testDebugUnitTest lintRelease
-node --test tests/*.test.mjs
-./gradlew connectedDebugAndroidTest  # Set ANDROID_SERIAL first
+./gradlew --no-daemon assembleDebug testDebugUnitTest
 ```
 
-The [device benchmark](docs/benchmark.md) runs locally without a ChatGPT account.
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also builds the debug APK on the `jarvis-conversion` branch and uploads it as a workflow artifact when the build passes.
 
-## Release
+## Privacy and safety
 
-Bump `versionCode` and `versionName` in `app/build.gradle.kts`. Point `SKYDROID_KEY_DIR` (default `~/.local/share/skydroid`) at the original `release.p12` (alias `skydroid`) and its one-line `password` file.
+- The Gemini API key is encrypted with Android Keystore and can be cleared from Jarvis using **Sign out**.
+- Gemini Live sessions are created with storage disabled.
+- Screen sharing and microphone access are started only after Android permissions are granted.
+- Jarvis asks for confirmation before purchases, payments, sending messages, deleting data, or other consequential actions.
 
-Run `./scripts/release.sh` to test, sign, and verify. Attach `joyride.apk` and `joyride.apk.sha256` from `app/build/outputs/apk/release/` to a private GitHub Release.
+This project is an independent Android app and is not affiliated with Google or OpenAI.
 
 ---
 
-[MIT License](LICENSE). Made by [fun.inc](https://fun.inc/). Not affiliated with OpenAI.
+[MIT License](LICENSE).

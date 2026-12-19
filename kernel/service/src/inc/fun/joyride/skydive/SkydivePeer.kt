@@ -123,6 +123,10 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 .put("type", "session.created")
                 .put("session", JSONObject().put("id", geminiSessionId)).toString())
             "function_call" -> {
+                if (event.optString("name") != "computer_action") {
+                    finish("Gemini requested an unsupported tool")
+                    return
+                }
                 val callId = event.optString("call_id")
                 val args = event.optJSONObject("arguments") ?: JSONObject()
                 val stamp = owner.latestFrameStamp
@@ -291,7 +295,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
             } catch (e: SkydiveSignaling.Status) {
-                finish("Skydive HTTP ${e.code} ${e.category}", e.accessDenied())
+                finish("Gemini HTTP ${e.code} ${e.category}", e.accessDenied())
             } catch (e: Exception) {
                 Log.w("Jarvis", "$stage failed: " + e.javaClass.simpleName)
                 finish("$stage failed")

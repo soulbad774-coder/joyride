@@ -18,6 +18,7 @@ import org.webrtc.PeerConnection.*
 import org.webrtc.RtpTransceiver.RtpTransceiverDirection.*
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal open class PeerEvents : Observer {
     val gathered = CompletableDeferred<Unit>()
@@ -64,6 +65,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var audioManager: AudioManager? = null
     private var previousAudioMode: Int? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private val firstMicFrameLogged = AtomicBoolean(false)
     private val channelOpened = CompletableDeferred<Unit>()
     private val interactionConnected = CompletableDeferred<Unit>()
     private val disconnectedTimeout = Runnable { if (!closed) finish("WebRTC peer remained disconnected") }
@@ -290,9 +292,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                             JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported())
                         .setUseHardwareNoiseSuppressor(
                             JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported())
+                        .setSamplesReadyCallback { samples ->
+                            if (firstMicFrameLogged.compareAndSet(false, true)) {
+                                Log.i("Jarvis", "First microphone PCM frame: rate=${samples.sampleRate}Hz channels=${samples.channelCount} bytes=${samples.data.size}")
+                            }
+                        }
                         .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
                             override fun onWebRtcAudioRecordStart() {
-                                Log.i("Jarvis", "Microphone AudioRecord started; input audio frames flowing")
+                                Log.i("Jarvis", "Microphone AudioRecord started")
                             }
                             override fun onWebRtcAudioRecordStop() {
                                 Log.i("Jarvis", "Microphone AudioRecord stopped")

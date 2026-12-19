@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
 import javax.net.ssl.HttpsURLConnection;
+import android.util.Log;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -18,28 +21,58 @@ final class SkydiveSignaling implements AutoCloseable {
     record Answer(String id, String sdp, String type) {}
     interface Login { String current(int remainingMs) throws Exception; }
 
+    static final class Cancelled extends IOException {
+        Cancelled() { super("Gemini signaling was cancelled"); }
+    }
+
+    private record ErrorBody(String raw, String safe) {}
+
     static final class Status extends IOException {
+        final String stage;
         final int code;
         final String category;
-        Status(int code, InputStream detail) {
+        final String snippet;
+
+        Status(String stage, int code, InputStream detail) {
+            this(stage, code, readErrorBody(detail));
+        }
+
+        private Status(String stage, int code, ErrorBody body) {
+            super("Gemini " + stage + " failed with HTTP " + code + " [" +
+                category(code, body.raw()) + "]: " + body.safe());
+            this.stage = stage;
             this.code = code;
-            this.category = category(code, detail);
+            this.category = category(code, body.raw());
+            this.snippet = body.safe();
         }
-        boolean accessDenied() {
-            return "api_key".equals(category);
-        }
-        private static String category(int code, InputStream detail) {
-            if (detail == null) return code == 401 || code == 403 ? "api_key" : "";
+
+        boolean accessDenied() { return "api_key".equals(category); }
+
+        private static ErrorBody readErrorBody(InputStream detail) {
+            if (detail == null) return new ErrorBody("", "No error body returned");
             try (detail) {
-                String message = new String(detail.readNBytes(8192), StandardCharsets.UTF_8)
-                    .toLowerCase(java.util.Locale.ROOT);
-                if (message.contains("quota") || message.contains("resource_exhausted")) return "quota";
-                if (message.contains("api key") || message.contains("api_key") ||
-                    message.contains("unauthenticated") || message.contains("permission_denied")) return "api_key";
-                if (message.contains("model") || message.contains("not found")) return "model";
-                if (message.contains("invalid_argument") || message.contains("validation")) return "request";
-                return code == 401 || code == 403 ? "api_key" : "service";
-            } catch (IOException ignored) { return "unreadable"; }
+                String raw = new String(detail.readNBytes(8192), StandardCharsets.UTF_8);
+                String safe = raw.replaceAll("(?i)(x-goog-api-key|authorization|auth_token|api[_ -]?key)(\\s*[=:]\\s*)[^\\s,}]+", "$1$2[REDACTED]")
+                    .replaceAll("(?i)auth_tokens/[^\\s\\\"']+", "auth_tokens/[REDACTED]")
+                    .replaceAll("(?i)(AIza[0-9A-Za-z_-]{20,}|AQ\\.[0-9A-Za-z._-]{16,})", "[REDACTED_KEY]")
+                    .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
+                    .trim();
+                if (safe.isEmpty()) safe = "Empty error body";
+                if (safe.length() > 500) safe = safe.substring(0, 500) + "…";
+                return new ErrorBody(raw, safe);
+            } catch (IOException ignored) {
+                return new ErrorBody("", "Could not read error body");
+            }
+        }
+
+        private static String category(int code, String raw) {
+            String message = raw.toLowerCase(java.util.Locale.ROOT);
+            if (message.contains("quota") || message.contains("resource_exhausted")) return "quota";
+            if (message.contains("api key") || message.contains("api_key") ||
+                message.contains("unauthenticated") || message.contains("permission_denied")) return "api_key";
+            if (message.contains("model") || message.contains("not found")) return "model";
+            if (message.contains("invalid_argument") || message.contains("validation")) return "request";
+            return code == 401 || code == 403 ? "api_key" : "service";
         }
     }
 
@@ -61,15 +94,17 @@ final class SkydiveSignaling implements AutoCloseable {
     private final int budget;
     private final Executor cleanup;
     private volatile boolean closed;
-    private volatile HttpsURLConnection pending;
+    private final Set<HttpsURLConnection> activeRequests = ConcurrentHashMap.newKeySet();
 
     SkydiveSignaling(Login login, LongSupplier clock, int budget, Executor cleanup) {
+        if (budget <= 0) throw new IllegalArgumentException("Signaling budget must be milliseconds greater than zero");
         this.login = login;
         this.clock = clock;
         this.budget = budget;
         this.cleanup = cleanup;
     }
 
+    // Both clock values and budget are milliseconds (elapsedRealtime + ms).
     Answer answer(String sdp, boolean ink) throws Exception {
         long deadline = clock.getAsLong() + budget;
         String apiKey = login.current(remaining(deadline));
@@ -85,31 +120,31 @@ final class SkydiveSignaling implements AutoCloseable {
                 .put("speech_config", new JSONArray().put(
                     new JSONObject().put("voice", "Charon"))));
 
-        JSONObject created = post(API + "/interactions", interaction, apiKey, null, deadline);
+        JSONObject created = post("interactions.create", API + "/interactions", interaction, apiKey, null, deadline);
         String id = created.optString("id", "");
         if (id.isBlank() || id.length() > 256) throw new IOException("Gemini returned an invalid interaction ID");
 
-        JSONObject tokenBody = post(API + "/interactions/" + encodePath(id) + "/auth_tokens",
+        JSONObject tokenBody = post("auth_tokens.create", API + "/interactions/" + encodePath(id) + "/auth_tokens",
             new JSONObject(), apiKey, null, deadline);
         String token = tokenBody.optString("auth_token", "");
         if (!token.startsWith("auth_tokens/") || token.length() > 256)
             throw new IOException("Gemini did not return a valid session token");
 
-        JSONObject answer = post(API + "/interactions/" + encodePath(id) + ":webrtc",
+        JSONObject answer = post("webrtc.exchange", API + "/interactions/" + encodePath(id) + ":webrtc",
             new JSONObject().put("offer_sdp", sdp), null, token, deadline);
         String answerSdp = answer.optString("answer_sdp", "");
-        if (!answerSdp.startsWith("v=0") || answerSdp.length() > 131072)
-            throw new IOException("Gemini returned an invalid WebRTC answer");
+        if (answerSdp.isBlank() || answerSdp.length() > 131072)
+            throw new IOException("Gemini returned a missing or oversized WebRTC answer");
         return new Answer(id, answerSdp, "gemini-live-1");
     }
 
     private static JSONObject computerTool(boolean ink) throws Exception {
+        JSONArray actions = new JSONArray().put("move").put("click").put("right_click")
+            .put("drag_start").put("drag_move").put("drag_end").put("scroll")
+            .put("type_text").put("press_key").put("wait").put("label").put("stop");
+        if (ink) actions.put("draw").put("clear_annotations");
         JSONObject properties = new JSONObject()
-            .put("action", new JSONObject().put("type", "string").put("enum",
-                new JSONArray().put("move").put("click").put("right_click").put("drag_start")
-                    .put("drag_move").put("drag_end").put("scroll").put("type_text")
-                    .put("press_key").put("wait").put("label").put("stop")
-                    .put("draw").put("clear_annotations")))
+            .put("action", new JSONObject().put("type", "string").put("enum", actions))
             .put("x", new JSONObject().put("type", "integer").put("description", "Horizontal screen pixel"))
             .put("y", new JSONObject().put("type", "integer").put("description", "Vertical screen pixel"))
             .put("dx", new JSONObject().put("type", "integer").put("description", "Horizontal scroll pixels"))
@@ -117,13 +152,15 @@ final class SkydiveSignaling implements AutoCloseable {
             .put("button", new JSONObject().put("type", "string").put("enum", new JSONArray().put("left").put("right")))
             .put("text", new JSONObject().put("type", "string"))
             .put("key", new JSONObject().put("type", "string"))
-            .put("ms", new JSONObject().put("type", "integer"))
-            .put("tool", new JSONObject().put("type", "string").put("enum",
-                new JSONArray().put("pen2").put("pen3").put("pen4").put("pen5").put("pen6").put("pen7")))
-            .put("points", new JSONObject().put("type", "array")
-                .put("items", new JSONObject().put("type", "string")))
-            .put("color", new JSONObject().put("type", "string"))
-            .put("size", new JSONObject().put("type", "number"));
+            .put("ms", new JSONObject().put("type", "integer"));
+        if (ink) {
+            properties.put("tool", new JSONObject().put("type", "string").put("enum",
+                    new JSONArray().put("pen2").put("pen3").put("pen4").put("pen5").put("pen6").put("pen7")))
+                .put("points", new JSONObject().put("type", "array")
+                    .put("items", new JSONObject().put("type", "string")))
+                .put("color", new JSONObject().put("type", "string"))
+                .put("size", new JSONObject().put("type", "number"));
+        }
         JSONObject parameters = new JSONObject().put("type", "object").put("properties", properties)
             .put("required", new JSONArray().put("action"));
         return new JSONObject().put("type", "function").put("name", "computer_action")
@@ -131,13 +168,14 @@ final class SkydiveSignaling implements AutoCloseable {
             .put("parameters", parameters);
     }
 
-    private JSONObject post(String address, JSONObject body, String apiKey, String token, long deadline)
-            throws Exception {
-        // Live Interactions ephemeral tokens are API-key credentials. The
-        // official SDK sends them in x-goog-api-key, never in the URL query.
+    private JSONObject post(String stage, String address, JSONObject body, String apiKey,
+                             String token, long deadline) throws Exception {
+        ensureOpen();
+        // The current SDK sends interaction-scoped auth_tokens in x-goog-api-key.
         HttpsURLConnection request = (HttpsURLConnection) new URL(address).openConnection();
-        pending = request;
+        activeRequests.add(request);
         try {
+            ensureOpen();
             request.setInstanceFollowRedirects(false);
             request.setUseCaches(false);
             request.setConnectTimeout(remaining(deadline));
@@ -151,14 +189,17 @@ final class SkydiveSignaling implements AutoCloseable {
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             request.setFixedLengthStreamingMode(bytes.length);
             try (var out = request.getOutputStream()) {
+                ensureOpen();
                 remaining(deadline);
                 out.write(bytes);
             }
             request.setReadTimeout(remaining(deadline));
+            ensureOpen();
             int status = request.getResponseCode();
             if (status / 100 != 2) {
-                InputStream error = request.getErrorStream();
-                throw new Status(status, error);
+                Status error = new Status(stage, status, request.getErrorStream());
+                Log.w("Jarvis", error.getMessage());
+                throw error;
             }
             try (InputStream in = request.getInputStream()) {
                 ByteArrayOutputStream result = new ByteArrayOutputStream();
@@ -170,18 +211,49 @@ final class SkydiveSignaling implements AutoCloseable {
                     if (result.size() + n > 131072) throw new IOException("Oversized Gemini response");
                     result.write(chunk, 0, n);
                 }
-                return new JSONObject(result.toString(StandardCharsets.UTF_8));
+                ensureOpen();
+                JSONObject response = new JSONObject(result.toString(StandardCharsets.UTF_8));
+                Log.i("Jarvis", "Gemini " + stage + " HTTP " + status +
+                    " responseKeys=" + keys(response));
+                return response;
             }
+        } catch (Status error) {
+            throw error;
+        } catch (Cancelled error) {
+            throw error;
+        } catch (Exception error) {
+            Log.w("Jarvis", "Gemini " + stage + " transport failed: " +
+                error.getClass().getSimpleName() + " " + safeMessage(error.getMessage()));
+            throw error;
         } finally {
-            pending = null;
+            activeRequests.remove(request);
             request.disconnect();
         }
     }
 
+    private static String keys(JSONObject object) {
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        java.util.Iterator<String> iterator = object.keys();
+        while (iterator.hasNext()) names.add(iterator.next());
+        java.util.Collections.sort(names);
+        return names.toString();
+    }
+
+    private static String safeMessage(String value) {
+        if (value == null) return "";
+        String safe = value.replaceAll("(?i)(AIza[0-9A-Za-z_-]{20,}|AQ\\.[0-9A-Za-z._-]{16,}|auth_tokens/[^\\s]+)", "[REDACTED]");
+        return safe.length() > 240 ? safe.substring(0, 240) : safe;
+    }
+
+    private void ensureOpen() throws Cancelled {
+        if (closed) throw new Cancelled();
+    }
+
     private int remaining(long deadline) throws IOException {
+        if (closed) throw new Cancelled();
         long ms = deadline - clock.getAsLong();
-        if (closed || ms <= 0) throw new IOException("Gemini connection timed out");
-        return (int) ms;
+        if (ms <= 0) throw new IOException("Gemini signaling timed out");
+        return (int) Math.min(Integer.MAX_VALUE, ms);
     }
 
     private static String encodePath(String value) {
@@ -190,10 +262,11 @@ final class SkydiveSignaling implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
-        HttpsURLConnection request = pending;
-        if (request != null) {
+        for (HttpsURLConnection request : activeRequests) {
             try { cleanup.execute(request::disconnect); }
-            catch (java.util.concurrent.RejectedExecutionException ignored) { }
+            catch (java.util.concurrent.RejectedExecutionException ignored) {
+                request.disconnect();
+            }
         }
     }
 }

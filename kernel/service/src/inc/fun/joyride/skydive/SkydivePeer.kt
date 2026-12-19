@@ -3,6 +3,8 @@ package inc.`fun`.joyride.skydive
 import android.content.*
 import android.media.projection.MediaProjection
 import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.os.*
 import android.util.Log
 import inc.`fun`.joyride.ChatLogin
@@ -58,6 +60,9 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var audio: AudioSource? = null
     private var audioDevice: JavaAudioDeviceModule? = null
     private var mic: AudioTrack? = null
+    private var audioManager: AudioManager? = null
+    private var previousAudioMode: Int? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private val channelOpened = CompletableDeferred<Unit>()
     private val interactionConnected = CompletableDeferred<Unit>()
     private val disconnectedTimeout = Runnable { if (!closed) finish("WebRTC peer remained disconnected") }
@@ -358,6 +363,30 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
     }
 
+    private fun acquireAudioFocus() {
+        if (!voice || audioFocusRequest != null) return
+        val manager = owner.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val oldMode = manager.mode
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build())
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS && !closed)
+                    finish("Android audio focus was lost")
+            }
+            .setAcceptsDelayedFocusGain(false)
+            .build()
+        if (manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            throw IllegalStateException("Android did not grant audio focus")
+        audioManager = manager
+        previousAudioMode = oldMode
+        audioFocusRequest = request
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        Log.i("Jarvis", "Audio focus granted; communication audio mode enabled")
+    }
+
     private fun activate() {
         if (closed) return
         scope.launch {
@@ -381,6 +410,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 live = true
                 capturer.startCapture(size.first, size.second, SkydiveVideo.MAX_FPS)
                 if (voice && !closed) {
+                    acquireAudioFocus()
                     pc!!.setAudioRecording(true)
                     mic!!.setEnabled(true)
                 }
@@ -402,6 +432,17 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         main.removeCallbacks(disconnectedTimeout)
         exchange?.close()
         calls.close()
+        runCatching {
+            val manager = audioManager
+            val request = audioFocusRequest
+            if (manager != null && request != null)
+                manager.abandonAudioFocusRequest(request)
+            if (manager != null && manager.mode == AudioManager.MODE_IN_COMMUNICATION)
+                manager.mode = previousAudioMode ?: AudioManager.MODE_NORMAL
+            audioFocusRequest = null
+            audioManager = null
+            Log.i("Jarvis", "Audio focus released and routing mode restored")
+        }.onFailure { Log.w("Jarvis", "Audio focus cleanup failed", it) }
         scope.launch {
             mic?.setEnabled(false)
             pc?.setAudioRecording(false)

@@ -19,6 +19,7 @@ class ProtocolTest {
         assertTrue(status(403).accessDenied())
         assertTrue(status(400, "invalid API key").accessDenied())
         assertFalse(status(429, "quota exceeded").accessDenied())
+        assertFalse(status(403, "resource_exhausted: quota exceeded").accessDenied())
         assertFalse(status(400, "unsupported request field").accessDenied())
     }
 

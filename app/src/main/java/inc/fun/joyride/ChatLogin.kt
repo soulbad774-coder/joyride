@@ -40,7 +40,7 @@ class ChatLogin(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
-        check(store.edit().putString("gemini_key", Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
+        check(store.edit().putString("gemini_key", Base64.encodeToString(encrypted, Base64.NO_WRAP)).remove("session").commit())
     }
 
     /** The Live session transport obtains the key only when it needs to connect. */
@@ -55,6 +55,10 @@ class ChatLogin(context: Context) {
 
     fun signOut() {
         store.edit().remove("gemini_key").remove("session").apply()
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.also { keys ->
+            keys.deleteEntry(alias)
+            // Remove the old OpenAI OAuth key left by pre-Jarvis installations.
+            keys.deleteEntry("joyride.login")
+        }
     }
 }

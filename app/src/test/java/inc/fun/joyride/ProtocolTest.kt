@@ -14,13 +14,14 @@ class ProtocolTest {
 
     @Test fun geminiApiKeyAndQuotaErrorsAreDistinguished() {
         fun status(code: Int, detail: String = "") =
-            SkydiveSignaling.Status(code, detail.byteInputStream())
+            SkydiveSignaling.Status("test-step", code, detail.byteInputStream())
         assertTrue(status(401).accessDenied())
         assertTrue(status(403).accessDenied())
         assertTrue(status(400, "invalid API key").accessDenied())
         assertFalse(status(429, "quota exceeded").accessDenied())
         assertFalse(status(403, "resource_exhausted: quota exceeded").accessDenied())
         assertFalse(status(400, "unsupported request field").accessDenied())
+        assertTrue(status(400, """{"error":{"message":"invalid request"}}""").message.contains("HTTP 400"))
     }
 
     @Test fun timing() {

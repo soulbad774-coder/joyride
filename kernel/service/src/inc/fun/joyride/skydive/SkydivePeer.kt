@@ -243,7 +243,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     device?.release()
                 }
                 factory = f
-                val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(emptyList()).apply {
+                val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())).apply {
                     sdpSemantics = SdpSemantics.UNIFIED_PLAN
                     bundlePolicy = BundlePolicy.MAXBUNDLE
                     tcpCandidatePolicy = TcpCandidatePolicy.DISABLED
@@ -344,6 +344,13 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     }
 
     override fun close() {
+        if (channel?.state() == DataChannel.State.OPEN) {
+            runCatching {
+                val bytes = JSONObject().put("event_type", "interaction.complete").toString()
+                    .toByteArray(Charsets.UTF_8)
+                channel?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), false))
+            }
+        }
         closed = true
         live = false
         exchange?.close()

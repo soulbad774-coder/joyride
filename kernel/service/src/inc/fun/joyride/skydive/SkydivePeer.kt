@@ -271,7 +271,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 stage = "Offer"
                 val offer = Description().also { peer.createOffer(it, MediaConstraints()) }.await()!!
                 Description().also { peer.setLocalDescription(it, offer) }.await()
-                withTimeout(5000) { events.gathered.await() }
+                withTimeout(12_000) { events.gathered.await() }
                 val sdp = peer.localDescription.description
                 check(sdp.contains("H264/"))
                 if (closed) return@launch

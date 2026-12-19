@@ -60,7 +60,7 @@ final class SkydiveSignaling implements AutoCloseable {
                     .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
                     .trim();
                 if (safe.isEmpty()) safe = "Empty error body";
-                if (safe.length() > 500) safe = safe.substring(0, 500) + "…";
+                if (safe.length() > 2048) safe = safe.substring(0, 2048) + "…";
                 return new ErrorBody(raw, safe);
             } catch (IOException ignored) {
                 return new ErrorBody("", "Could not read error body");
@@ -132,11 +132,20 @@ final class SkydiveSignaling implements AutoCloseable {
         if (!token.startsWith("auth_tokens/") || token.length() > 256)
             throw new IOException("Gemini did not return a valid session token");
 
-        JSONObject answer = post("webrtc.exchange", API + "/interactions/" + encodePath(id) + ":webrtc",
-            new JSONObject().put("offer_sdp", sdp), null, token, deadline);
+        Log.i("Jarvis", "Gemini SDP offer ready: interactionIdPresent=true, sdpBytes=" +
+            sdp.getBytes(StandardCharsets.UTF_8).length);
+        // Official Live Interactions WebRTC REST contract authenticates this exchange
+        // with ?auth_token=..., not x-goog-api-key. The API key is only used to mint
+        // the interaction and its scoped token.
+        String webrtcUrl = API + "/interactions/" + encodePath(id) +
+            ":webrtc?auth_token=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
+        JSONObject answer = post("webrtc.exchange", webrtcUrl,
+            new JSONObject().put("offer_sdp", sdp), null, null, deadline);
         String answerSdp = answer.optString("answer_sdp", "");
         if (answerSdp.isBlank() || answerSdp.length() > 131072)
             throw new IOException("Gemini returned a missing or oversized WebRTC answer");
+        Log.i("Jarvis", "Gemini SDP answer received: sdpBytes=" +
+            answerSdp.getBytes(StandardCharsets.UTF_8).length);
         Log.i("Jarvis", "Gemini WebRTC answer SDP bytes=" + answerSdp.getBytes(StandardCharsets.UTF_8).length);
         return new Answer(id, answerSdp, "gemini-live-1");
     }
@@ -174,7 +183,6 @@ final class SkydiveSignaling implements AutoCloseable {
     private JSONObject post(String stage, String address, JSONObject body, String apiKey,
                              String token, long deadline) throws Exception {
         ensureOpen();
-        // The current SDK sends interaction-scoped auth_tokens in x-goog-api-key.
         HttpsURLConnection request = (HttpsURLConnection) new URL(address).openConnection();
         activeRequests.add(request);
         try {
@@ -187,8 +195,7 @@ final class SkydiveSignaling implements AutoCloseable {
             request.setDoOutput(true);
             request.setRequestProperty("User-Agent", "Jarvis-Android/1");
             request.setRequestProperty("Content-Type", "application/json");
-            if (token != null) request.setRequestProperty("x-goog-api-key", token);
-            else if (apiKey != null) request.setRequestProperty("x-goog-api-key", apiKey);
+            if (apiKey != null) request.setRequestProperty("x-goog-api-key", apiKey);
             Log.i("Jarvis", "Gemini " + stage + " requestKeys=" + keys(body));
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             request.setFixedLengthStreamingMode(bytes.length);
@@ -202,8 +209,8 @@ final class SkydiveSignaling implements AutoCloseable {
             int status = request.getResponseCode();
             if (status / 100 != 2) {
                 Status error = new Status(stage, status, request.getErrorStream());
-                Log.e("Jarvis", "Gemini " + stage + " HTTP " + status +
-                    " errorResponseKeys=" + error.responseKeys + " " + error.getMessage());
+                Log.e("Jarvis", "Gemini stage=" + stage + " HTTP " + status +
+                    " errorBody=" + error.snippet + " responseKeys=" + error.responseKeys);
                 throw error;
             }
             try (InputStream in = request.getInputStream()) {
@@ -218,7 +225,7 @@ final class SkydiveSignaling implements AutoCloseable {
                 }
                 ensureOpen();
                 JSONObject response = new JSONObject(result.toString(StandardCharsets.UTF_8));
-                Log.i("Jarvis", "Gemini " + stage + " HTTP " + status +
+                Log.i("Jarvis", "Gemini stage=" + stage + " HTTP " + status +
                     " responseKeys=" + keys(response));
                 return response;
             }

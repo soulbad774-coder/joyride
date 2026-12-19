@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Jarvis</string>
     <string name="skydive_access_title">Gemini connection unavailable</string>
-    <string name="skydive_access_detail">Connect a valid Gemini API key in Jarvis to start a live session. <a href="https://aistudio.google.com/apikey">Get an API key</a>. <a href="https://openai.com/index/meet-skydive/">Learn&#160;more</a></string>
+    <string name="skydive_access_detail">Connect a valid Gemini API key in Jarvis to start a live session. <a href="https://aistudio.google.com/apikey">Get an API key</a></string>
     <string name="switch_account">Change Gemini API key</string>
     <string name="controls_name">Jarvis Controls</string>
     <string name="controls_wait">Connecting to Jarvis Controls…</string>
@@ -10,7 +10,7 @@
     <string name="home_credit">Jarvis Android assistant</string>
     <string name="more_options">More options</string>
     <string name="replay_setup">Replay setup</string>
-    <string name="sign_out">Sign out</string>
+    <string name="sign_out">Remove Gemini API key</string>
     <string name="widget_name">Start Jarvis</string>
     <string name="widget_description">Start a voice session with Jarvis.</string>
     <string name="add_widget">Add Widget to Home</string>
@@ -40,9 +40,5 @@
     <string name="start_voice">Start Jarvis with voice</string>
     <string name="stop_session">Stop Jarvis</string>
     <string name="session_active">Jarvis is active</string>
-    <string name="sign_in_channel">Gemini setup</string>
-    <string name="signing_in">Connecting to Gemini…</string>
-    <string name="return_to_finish">Return to Jarvis to finish setup.</string>
-    <string name="login_cancelled">Gemini setup didn’t complete. Return to Jarvis to try again.</string>
     <string name="pill_timeout">Max session length hit</string>
 </resources>

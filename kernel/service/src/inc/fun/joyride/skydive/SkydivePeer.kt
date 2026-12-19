@@ -284,9 +284,64 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 check(encoder.supportedCodecs.isNotEmpty())
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
-                val device = if (voice)
-                    JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule()
-                else null
+                val device = if (voice) {
+                    JavaAudioDeviceModule.builder(owner.applicationContext)
+                        .setUseHardwareAcousticEchoCanceler(
+                            JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported())
+                        .setUseHardwareNoiseSuppressor(
+                            JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported())
+                        .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
+                            override fun onWebRtcAudioRecordStart() {
+                                Log.i("Jarvis", "Microphone AudioRecord started; input audio frames flowing")
+                            }
+                            override fun onWebRtcAudioRecordStop() {
+                                Log.i("Jarvis", "Microphone AudioRecord stopped")
+                            }
+                        })
+                        .setAudioTrackStateCallback(object : JavaAudioDeviceModule.AudioTrackStateCallback {
+                            override fun onWebRtcAudioTrackStart() {
+                                Log.i("Jarvis", "First remote audio playout started")
+                            }
+                            override fun onWebRtcAudioTrackStop() {
+                                Log.i("Jarvis", "Remote audio playout stopped")
+                            }
+                        })
+                        .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
+                            override fun onWebRtcAudioRecordInitError(errorMessage: String) {
+                                Log.e("Jarvis", "Microphone init error: $errorMessage")
+                                finish("Microphone initialization failed: $errorMessage")
+                            }
+                            override fun onWebRtcAudioRecordStartError(
+                                errorCode: JavaAudioDeviceModule.AudioRecordStartErrorCode,
+                                errorMessage: String
+                            ) {
+                                Log.e("Jarvis", "Microphone start error $errorCode: $errorMessage")
+                                finish("Microphone could not start: $errorMessage")
+                            }
+                            override fun onWebRtcAudioRecordError(errorMessage: String) {
+                                Log.e("Jarvis", "Microphone error: $errorMessage")
+                                finish("Microphone error: $errorMessage")
+                            }
+                        })
+                        .setAudioTrackErrorCallback(object : JavaAudioDeviceModule.AudioTrackErrorCallback {
+                            override fun onWebRtcAudioTrackInitError(errorMessage: String) {
+                                Log.e("Jarvis", "Speaker init error: $errorMessage")
+                                finish("Audio output initialization failed: $errorMessage")
+                            }
+                            override fun onWebRtcAudioTrackStartError(
+                                errorCode: JavaAudioDeviceModule.AudioTrackStartErrorCode,
+                                errorMessage: String
+                            ) {
+                                Log.e("Jarvis", "Speaker start error $errorCode: $errorMessage")
+                                finish("Audio output could not start: $errorMessage")
+                            }
+                            override fun onWebRtcAudioTrackError(errorMessage: String) {
+                                Log.e("Jarvis", "Speaker error: $errorMessage")
+                                finish("Audio output error: $errorMessage")
+                            }
+                        })
+                        .createAudioDeviceModule()
+                } else null
                 audioDevice = device
                 if (device != null) builder.setAudioDeviceModule(device)
                 val f = builder.createPeerConnectionFactory()
@@ -297,6 +352,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     tcpCandidatePolicy = TcpCandidatePolicy.DISABLED
                 }, events))
                 pc = peer
+                if (voice) acquireAudioFocus()
                 peer.setAudioPlayout(true)
                 peer.setAudioRecording(false)
                 if (voice) {

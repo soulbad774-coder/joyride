@@ -26,20 +26,19 @@ final class SkydiveSignaling implements AutoCloseable {
             this.category = category(code, detail);
         }
         boolean accessDenied() {
-            return code == 401 || code == 403 || "api_key".equals(category);
+            return "api_key".equals(category);
         }
         private static String category(int code, InputStream detail) {
-            if (code == 401 || code == 403) return "api_key";
-            if (detail == null) return "";
+            if (detail == null) return code == 401 || code == 403 ? "api_key" : "";
             try (detail) {
                 String message = new String(detail.readNBytes(8192), StandardCharsets.UTF_8)
                     .toLowerCase(java.util.Locale.ROOT);
+                if (message.contains("quota") || message.contains("resource_exhausted")) return "quota";
                 if (message.contains("api key") || message.contains("api_key") ||
                     message.contains("unauthenticated") || message.contains("permission_denied")) return "api_key";
-                if (message.contains("quota") || message.contains("resource_exhausted")) return "quota";
                 if (message.contains("model") || message.contains("not found")) return "model";
                 if (message.contains("invalid_argument") || message.contains("validation")) return "request";
-                return "service";
+                return code == 401 || code == 403 ? "api_key" : "service";
             } catch (IOException ignored) { return "unreadable"; }
         }
     }

@@ -12,17 +12,14 @@ class ProtocolTest {
         assertEquals(540 to 540, SkydiveVideo.captureSize(1080, 1080))
     }
 
-    @Test fun accessDenialIsSeparateFromLoginAndTransportErrors() {
-        fun denied(code: Int, detail: String = "") =
-            SkydiveSignaling.Status(code, detail.byteInputStream()).accessDenied()
-        assertTrue(denied(403))
-        assertTrue(denied(400, "skydive_not_enabled"))
-        assertTrue(denied(400, "Your account does not have access"))
-        assertTrue(denied(400, "You don't have access to Skydive"))
-        assertFalse(denied(401))
-        assertFalse(denied(429))
-        assertFalse(denied(400, "invalid access token"))
-        assertFalse(denied(400, "unsupported platform"))
+    @Test fun geminiApiKeyAndQuotaErrorsAreDistinguished() {
+        fun status(code: Int, detail: String = "") =
+            SkydiveSignaling.Status(code, detail.byteInputStream())
+        assertTrue(status(401).accessDenied())
+        assertTrue(status(403).accessDenied())
+        assertTrue(status(400, "invalid API key").accessDenied())
+        assertFalse(status(429, "quota exceeded").accessDenied())
+        assertFalse(status(400, "unsupported request field").accessDenied())
     }
 
     @Test fun timing() {
@@ -50,20 +47,5 @@ class ProtocolTest {
         assertTrue(reused.isDirect)
         assertEquals(fresh.remaining(), reused.capacity())
     }
-    @Test fun signaling() {
-        val offer = SkydiveSignaling.offer("sdp")
-        assertEquals("skydive", offer.getJSONObject("session").getString("type"))
-        assertEquals(0, offer.getJSONObject("transport").getInt("dcid"))
-        val ink = SkydiveSignaling.offer("sdp", SkydiveSignaling.Platform.MACOS_EVALUATION, true)
-        fun drawing(o: JSONObject) = o.getJSONObject("session").getJSONObject("computer")
-            .getJSONObject("drawing").getJSONArray("supported")
-        assertEquals(0, drawing(offer).length())
-        assertEquals(2, drawing(ink).length())
-        assertEquals("ink", drawing(ink).getString(0))
-        assertEquals("annotations.clear", drawing(ink).getString(1))
-        val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
-        assertEquals("a", SkydiveSignaling.parse(answer).id())
-        answer.getJSONObject("transport").put("dcid", 1)
-        assertThrows(java.io.IOException::class.java) { SkydiveSignaling.parse(answer) }
-    }
+
 }

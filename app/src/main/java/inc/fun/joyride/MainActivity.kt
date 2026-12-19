@@ -25,22 +25,12 @@ import android.widget.*
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
-import androidx.browser.auth.AuthTabIntent
-import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
-import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import java.net.UnknownHostException
 
 class MainActivity : ComponentActivity() {
-    // Only the state-checked loopback request can authenticate the user.
-    private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
-        if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
-    }
     private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
     private val login by lazy { ChatLogin(applicationContext) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -85,7 +75,7 @@ class MainActivity : ComponentActivity() {
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
         setContentView(container)
         unwrapped = state?.getBoolean("unwrapped") == true
-        awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
+        awaitingLogin = state?.getBoolean("awaitingLogin") ?: false
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
         controlsWait.deadline = state?.getLong("controlsDeadline") ?: 0L
@@ -207,8 +197,8 @@ class MainActivity : ComponentActivity() {
             }
             is HomeView -> {
                 if (accessDenied && !live) {
-                    if (!awaitingLogin || signing || signInError != null) {
-                        return view.showAccessDenied(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
+                    if (!awaitingLogin || signInError != null) {
+                        return view.showAccessDenied(false, false, false, signInError, ::signIn)
                     }
                     awaitingLogin = false
                     accessDenied = false
@@ -243,21 +233,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openSignIn(uri: Uri): Boolean {
-        val browser = CustomTabsClient.getPackageName(this, null)
-        if (browser != null && CustomTabsClient.isAuthTabSupported(this, browser)) {
-            val tab = AuthTabIntent.Builder().build()
-            tab.intent.setPackage(browser)
-            try {
-                tab.launch(authTab, uri, ChatLogin.RETURN_SCHEME)
-                return true
-            } catch (_: ActivityNotFoundException) {
-                // The browser may have changed since the capability check.
-            }
-        }
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-        return false
-    }
 
     private fun signIn() {
         val input = EditText(this).apply {
@@ -306,7 +281,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             accessStep = AccessStep.RETRY
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Touch and hold Joyride, then tap App info.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Touch and hold Jarvis, then tap App info.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -370,7 +345,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun options(anchor: View) {
-        if (live || pendingStart || signing || popup != null) return
+        if (live || pendingStart || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
@@ -494,14 +469,6 @@ class MainActivity : ComponentActivity() {
         private const val MICROPHONE = 1
         private const val SCREEN = 2
         private val visible = MutableStateFlow<MainActivity?>(null)
-        private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
-        private const val RETURN_TIMEOUT_MS = 180_000L
-        private suspend fun awaitActivity() = withTimeout(RETURN_TIMEOUT_MS) { visible.filterNotNull().first() }
-
-        private var finishingLogin = false
-        private var signing = false
-        private var browserUrl: Uri? = null
-        private var cancelCallback: (() -> Unit)? = null
         private var signInError: String? = null
         private var message = ""
         private var denialPending = false

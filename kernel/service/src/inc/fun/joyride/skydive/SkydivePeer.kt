@@ -277,16 +277,10 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 if (closed) return@launch
                 stage = "Sign-in or signaling"
                 val answer = withContext(Dispatchers.IO) {
-                    var refresh = false
-                    val signal = SkydiveSignaling({ login.access(refresh) }, SystemClock::elapsedRealtime,
+                    val signal = SkydiveSignaling({ login.access(false) }, SystemClock::elapsedRealtime,
                         owner.handshake, Dispatchers.IO.asExecutor()).also { exchange = it }
                     if (closed) error("Stopped")
-                    try { signal.answer(sdp, ink) }
-                    catch (e: SkydiveSignaling.Status) {
-                        if (e.code != 401 || closed) throw e
-                        refresh = true
-                        signal.answer(sdp, ink)
-                    }
+                    signal.answer(sdp, ink)
                 }
                 if (closed) return@launch
                 stage = "Answer"

@@ -191,13 +191,11 @@ class MainActivity : ComponentActivity() {
         if (page == Page.ACCESS && (accessStep != AccessStep.INTRO || pendingStart) && controlsEnabled) return finishSetup()
         when (val view = current) {
             is SetupView -> if (page == Page.SIGN_IN) {
-                val title = "I'm powered by ChatGPT"
-                if (finishingLogin) view.show(title, getString(R.string.sharing_notice), "Finishing sign-in…", busy = true)
-                else if (signing) view.show(title, "Finish sign-in in your browser, then return here.",
-                    if (browserUrl == null) "Opening sign-in…" else "Continue sign-in", busy = browserUrl == null)
-                else view.show(title,
-                    signInError ?: getString(R.string.sharing_notice),
-                    if (login.signedIn) "Continue" else "Sign in with ChatGPT")
+                val title = "I'm powered by Gemini"
+                view.show(title,
+                    if (login.signedIn) "Gemini API key is saved securely on this device."
+                    else "Connect your Gemini API key to start using Jarvis.",
+                    if (login.signedIn) "Continue" else "Connect Gemini")
             } else {
                 val title = "I can use any app you ask me to"
                 val controls = getString(R.string.controls_name)
@@ -262,66 +260,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signIn() {
-        val switching = page == Page.HOME && accessDenied
-        if (!switching && login.signedIn) return show(Page.ACCESS)
-        awaitingLogin = true
-        if (signing) {
-            try {
-                browserUrl?.let { openSignIn(it) }
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
+        val input = EditText(this).apply {
+            hint = "Paste Gemini API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        val prompt = AlertDialog.Builder(this)
+            .setTitle("Connect Gemini")
+            .setMessage("Create a Gemini API key in Google AI Studio, then paste it here. The key is encrypted on this device.")
+            .setView(input)
+            .setPositiveButton("Save key", null)
+            .setNeutralButton("Get API key") { _, _ ->
+                browse(Uri.parse("https://aistudio.google.com/apikey"))
             }
-            return
-        }
-        signing = true
-        signInError = null
-        refresh()
-        val auth = login
-        val app = applicationContext
-        val service = Intent(app, SignInService::class.java)
-        fun finishCallback() {
-            if (cancelCallback == null) return
-            cancelCallback = null
-            browserUrl = null
-            app.stopService(service)
-        }
-        loginScope.launch {
-            val failure = runCatching {
-                auth.login(switching = switching, openBrowser = { uri, cancel ->
-                    withContext(Dispatchers.Main) {
-                        val activity = awaitActivity()
-                        activity.startForegroundService(service)
-                        cancelCallback = cancel
-                        browserUrl = uri
-                        activity.openSignIn(uri)
-                    }
-                }, awaitReturn = {
-                    withContext(Dispatchers.Main) {
-                        finishCallback()
-                        finishingLogin = true
-                        visible.value?.refresh()
-                        awaitActivity()
-                        Unit
-                    }
-                })
-            }.exceptionOrNull()
-            withContext(Dispatchers.Main) {
-                finishCallback()
-                signing = false
-                finishingLogin = false
-                signInError = when (failure) {
-                    null -> null
-                    is ActivityNotFoundException -> "A web browser is required."
-                    is ChatLogin.Denied -> "Sign-in didn’t complete. Try again."
-                    is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
-                    is TimeoutCancellationException, is java.net.SocketTimeoutException -> "Sign-in timed out. Try again."
-                    is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
-                    else -> "Sign-in didn’t finish. Check your browser and try again."
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        prompt.setOnShowListener {
+            prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    login.saveGeminiKey(input.text?.toString().orEmpty())
+                    awaitingLogin = false
+                    accessDenied = false
+                    signInError = null
+                    prompt.dismiss()
+                    show(Page.ACCESS)
+                } catch (failure: IllegalArgumentException) {
+                    input.error = failure.message ?: "Invalid Gemini API key"
+                } catch (_: Exception) {
+                    input.error = "Could not securely save the Gemini API key"
                 }
-                if (failure != null) android.util.Log.w("Joyride", "Sign-in failed: " + failure.javaClass.simpleName)
-                visible.value?.refresh()
             }
         }
+        prompt.show()
     }
 
     private fun showAccessGuide() {
